@@ -29,6 +29,7 @@ import type {
   MusicArtistDetails,
   MusicArtistResult,
 } from '@server/interfaces/api/musicInterfaces';
+import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { useState } from 'react';
 import { useIntl } from 'react-intl';
@@ -44,6 +45,7 @@ const messages = defineMessages('components.Music.ArtistDetails', {
   playTopSongs: 'Play Top Songs',
   pause: 'Pause',
   type: 'Type',
+  requestedBy: 'Requested By',
   releases: '{count, plural, one {# Release} other {# Releases}}',
   links: 'Links',
   moreLinks: '+{count} more',
@@ -131,6 +133,13 @@ const ArtistDetailsContent = ({ details }: { details: MusicArtistDetails }) => {
     releases: details.releases.filter((release) => sectionOf(release) === key),
   })).filter((section) => section.releases.length > 0);
 
+  const requesters = [
+    ...new Map(
+      (details.requests ?? [])
+        .filter((request) => request.requestedBy)
+        .map((request) => [request.requestedBy!.id, request.requestedBy!])
+    ).values(),
+  ];
   const bio = artist.overview?.trim() ?? '';
   const bioIsLong = bio.length > BIO_PREVIEW_LENGTH;
   const shownBio =
@@ -311,6 +320,34 @@ const ArtistDetailsContent = ({ details }: { details: MusicArtistDetails }) => {
               <div className="media-fact">
                 <span>{intl.formatMessage(messages.type)}</span>
                 <span className="media-fact-value">{artist.artistType}</span>
+              </div>
+            )}
+            {requesters.length > 0 && (
+              <div className="media-fact">
+                <span>{intl.formatMessage(messages.requestedBy)}</span>
+                <span className="media-fact-value flex flex-wrap justify-end gap-x-3 gap-y-1">
+                  {requesters.map((requester) => (
+                    <Link
+                      key={requester.id}
+                      href={`/users/${requester.id}`}
+                      className="group flex items-center"
+                    >
+                      <span className="avatar-sm mr-1.5">
+                        <CachedImage
+                          type="avatar"
+                          src={requester.avatar ?? ''}
+                          alt=""
+                          className="avatar-sm object-cover"
+                          width={20}
+                          height={20}
+                        />
+                      </span>
+                      <span className="font-semibold group-hover:text-white group-hover:underline">
+                        {requester.displayName}
+                      </span>
+                    </Link>
+                  ))}
+                </span>
               </div>
             )}
             {details.artist.links.length > 0 && (

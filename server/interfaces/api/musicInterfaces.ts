@@ -68,6 +68,9 @@ export interface MusicAlbumsResponse {
 
 export interface MusicAlbumAddBody {
   foreignAlbumId: string;
+  /** Fallbacks for the request log if Lidarr omits the album's artist. */
+  foreignArtistId?: string;
+  artistName?: string;
   serverId?: number;
   profileId?: number;
   metadataProfileId?: number;
@@ -112,7 +115,29 @@ export interface MusicBlocklistAddBody {
   artistName: string;
 }
 
+export interface MusicRequestItem {
+  id: number;
+  foreignArtistId: string;
+  artistName: string;
+  /** Set for album requests. */
+  foreignAlbumId?: string;
+  albumTitle?: string;
+  /** Music is auto-approved; this follows the download in Lidarr. */
+  status: 'approved' | 'processing' | 'available';
+  posterUrl?: string;
+  download?: MusicDownload;
+  createdAt: string;
+  requestedBy?: { id: number; displayName: string; avatar?: string };
+}
+
+export interface MusicRequestsResponse {
+  pageInfo: { pages: number; pageSize: number; results: number; page: number };
+  results: MusicRequestItem[];
+}
+
 export interface MusicArtistDetails {
+  /** Requests for this artist the current user is allowed to see. */
+  requests?: MusicRequestItem[];
   artist: MusicArtistResult & {
     links: { name: string; url: string }[];
   };

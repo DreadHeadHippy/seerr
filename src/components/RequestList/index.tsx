@@ -4,7 +4,9 @@ import LoadingSpinner from '@app/components/Common/LoadingSpinner';
 import PageTitle from '@app/components/Common/PageTitle';
 import Tooltip from '@app/components/Common/Tooltip';
 import DeletionRequests from '@app/components/RequestList/DeletionRequests';
+import MusicRequestItem from '@app/components/RequestList/MusicRequestItem';
 import RequestItem from '@app/components/RequestList/RequestItem';
+import useMediaAccess from '@app/hooks/useMediaAccess';
 import { useUpdateQueryParams } from '@app/hooks/useUpdateQueryParams';
 import { Permission, useUser } from '@app/hooks/useUser';
 import globalMessages from '@app/i18n/globalMessages';
@@ -19,6 +21,7 @@ import {
   CircleStackIcon,
   FunnelIcon,
 } from '@heroicons/react/24/solid';
+import type { MusicRequestsResponse } from '@server/interfaces/api/musicInterfaces';
 import type { RequestResultsResponse } from '@server/interfaces/api/requestInterfaces';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
@@ -28,6 +31,7 @@ import useSWR from 'swr';
 
 const messages = defineMessages('components.RequestList', {
   requests: 'Requests',
+  music: 'Music',
   showallrequests: 'Show All Requests',
   sortAdded: 'Most Recent',
   sortModified: 'Last Modified',
@@ -52,7 +56,7 @@ type Sort = 'added' | 'modified';
 
 type SortDirection = 'asc' | 'desc';
 
-type MediaType = 'all' | 'movie' | 'tv';
+type MediaType = 'all' | 'movie' | 'tv' | 'music';
 
 const RequestList = () => {
   const router = useRouter();
@@ -61,9 +65,12 @@ const RequestList = () => {
     id: Number(router.query.userId),
   });
   const { user: currentUser, hasPermission } = useUser();
+  const mediaAccess = useMediaAccess();
   const [currentFilter, setCurrentFilter] = useState<Filter>(Filter.PENDING);
   const [currentSort, setCurrentSort] = useState<Sort>('added');
-  const [currentMediaType, setCurrentMediaType] = useState<string>('all');
+  const [currentMediaType, setCurrentMediaType] = useState<string>(
+    mediaAccess.music && !mediaAccess.movie && !mediaAccess.tv ? 'music' : 'all'
+  );
   const [currentSortDirection, setCurrentSortDirection] =
     useState<SortDirection>('desc');
   const [currentPageSize, setCurrentPageSize] = useState<number>(10);
@@ -72,21 +79,33 @@ const RequestList = () => {
   const pageIndex = page - 1;
   const updateQueryParams = useUpdateQueryParams({ page: page.toString() });
 
+  const requestedByQuery = router.pathname.startsWith('/profile')
+    ? `&requestedBy=${currentUser?.id}`
+    : router.query.userId
+      ? `&requestedBy=${router.query.userId}`
+      : '';
+  const isMusic = currentMediaType === 'music';
+
   const {
-    data,
-    error,
+    data: mediaData,
+    error: mediaError,
     mutate: revalidate,
   } = useSWR<RequestResultsResponse>(
-    `/api/v1/request?take=${currentPageSize}&skip=${
-      pageIndex * currentPageSize
-    }&filter=${currentFilter}&mediaType=${currentMediaType}&sort=${currentSort}&sortDirection=${currentSortDirection}${
-      router.pathname.startsWith('/profile')
-        ? `&requestedBy=${currentUser?.id}`
-        : router.query.userId
-          ? `&requestedBy=${router.query.userId}`
-          : ''
-    }`
+    isMusic
+      ? null
+      : `/api/v1/request?take=${currentPageSize}&skip=${
+          pageIndex * currentPageSize
+        }&filter=${currentFilter}&mediaType=${currentMediaType}&sort=${currentSort}&sortDirection=${currentSortDirection}${requestedByQuery}`
   );
+  const { data: musicData, error: musicError } = useSWR<MusicRequestsResponse>(
+    isMusic
+      ? `/api/v1/music/requests?take=${currentPageSize}&skip=${
+          pageIndex * currentPageSize
+        }${requestedByQuery}`
+      : null
+  );
+  const data = isMusic ? musicData : mediaData;
+  const error = isMusic ? musicError : mediaError;
 
   // Restore last set filter values on component mount
   useEffect(() => {
@@ -195,107 +214,117 @@ const RequestList = () => {
               <option value="tv">
                 {intl.formatMessage(globalMessages.tvshows)}
               </option>
+              {mediaAccess.music && (
+                <option value="music">
+                  {intl.formatMessage(messages.music)}
+                </option>
+              )}
             </select>
           </div>
-          <div className="mb-2 flex flex-grow sm:mb-0 sm:mr-2 lg:flex-grow-0">
-            <span className="inline-flex cursor-default items-center rounded-l-md border border-r-0 border-gray-500 bg-gray-800 px-3 text-sm text-gray-100">
-              <FunnelIcon className="h-6 w-6" />
-            </span>
-            <select
-              id="filter"
-              name="filter"
-              onChange={(e) => {
-                setCurrentFilter(e.target.value as Filter);
-                router.push({
-                  pathname: router.pathname,
-                  query: router.query.userId
-                    ? { userId: router.query.userId }
-                    : {},
-                });
-              }}
-              value={currentFilter}
-              className="rounded-r-only"
-            >
-              <option value="all">
-                {intl.formatMessage(globalMessages.all)}
-              </option>
-              <option value="pending">
-                {intl.formatMessage(globalMessages.pending)}
-              </option>
-              <option value="approved">
-                {intl.formatMessage(globalMessages.approved)}
-              </option>
-              <option value="completed">
-                {intl.formatMessage(globalMessages.completed)}
-              </option>
-              <option value="processing">
-                {intl.formatMessage(globalMessages.processing)}
-              </option>
-              <option value="failed">
-                {intl.formatMessage(globalMessages.failed)}
-              </option>
-              <option value="available">
-                {intl.formatMessage(globalMessages.available)}
-              </option>
-              <option value="unavailable">
-                {intl.formatMessage(globalMessages.unavailable)}
-              </option>
-              <option value="deleted">
-                {intl.formatMessage(globalMessages.deleted)}
-              </option>
-            </select>
-          </div>
-          <div className="mb-2 flex flex-grow sm:mb-0 lg:flex-grow-0">
-            <span className="inline-flex cursor-default items-center rounded-l-md border border-r-0 border-gray-500 bg-gray-800 px-3 text-gray-100 sm:text-sm">
-              <Bars3BottomLeftIcon className="h-6 w-6" />
-            </span>
-            <select
-              id="sort"
-              name="sort"
-              onChange={(e) => {
-                setCurrentSort(e.target.value as Sort);
-                router.push({
-                  pathname: router.pathname,
-                  query: router.query.userId
-                    ? { userId: router.query.userId }
-                    : {},
-                });
-              }}
-              value={currentSort}
-              className="rounded-none border-r-0"
-            >
-              <option value="added">
-                {intl.formatMessage(messages.sortAdded)}
-              </option>
-              <option value="modified">
-                {intl.formatMessage(messages.sortModified)}
-              </option>
-            </select>
-            <Tooltip content={intl.formatMessage(messages.sortDirection)}>
-              <Button
-                buttonType="default"
-                className="z-40 mr-2 rounded-l-none border !border-gray-500 !bg-gray-800 !px-3 !text-gray-500 hover:!bg-gray-400 hover:!text-white"
-                buttonSize="md"
-                onClick={() =>
-                  setCurrentSortDirection(
-                    currentSortDirection === 'asc' ? 'desc' : 'asc'
-                  )
-                }
+          {!isMusic && (
+            <div className="mb-2 flex flex-grow sm:mb-0 sm:mr-2 lg:flex-grow-0">
+              <span className="inline-flex cursor-default items-center rounded-l-md border border-r-0 border-gray-500 bg-gray-800 px-3 text-sm text-gray-100">
+                <FunnelIcon className="h-6 w-6" />
+              </span>
+              <select
+                id="filter"
+                name="filter"
+                onChange={(e) => {
+                  setCurrentFilter(e.target.value as Filter);
+                  router.push({
+                    pathname: router.pathname,
+                    query: router.query.userId
+                      ? { userId: router.query.userId }
+                      : {},
+                  });
+                }}
+                value={currentFilter}
+                className="rounded-r-only"
               >
-                {currentSortDirection === 'asc' ? (
-                  <ArrowUpIcon className="h-6 w-6" />
-                ) : (
-                  <ArrowDownIcon className="h-6 w-6" />
-                )}
-              </Button>
-            </Tooltip>
-          </div>
+                <option value="all">
+                  {intl.formatMessage(globalMessages.all)}
+                </option>
+                <option value="pending">
+                  {intl.formatMessage(globalMessages.pending)}
+                </option>
+                <option value="approved">
+                  {intl.formatMessage(globalMessages.approved)}
+                </option>
+                <option value="completed">
+                  {intl.formatMessage(globalMessages.completed)}
+                </option>
+                <option value="processing">
+                  {intl.formatMessage(globalMessages.processing)}
+                </option>
+                <option value="failed">
+                  {intl.formatMessage(globalMessages.failed)}
+                </option>
+                <option value="available">
+                  {intl.formatMessage(globalMessages.available)}
+                </option>
+                <option value="unavailable">
+                  {intl.formatMessage(globalMessages.unavailable)}
+                </option>
+                <option value="deleted">
+                  {intl.formatMessage(globalMessages.deleted)}
+                </option>
+              </select>
+            </div>
+          )}
+          {!isMusic && (
+            <div className="mb-2 flex flex-grow sm:mb-0 lg:flex-grow-0">
+              <span className="inline-flex cursor-default items-center rounded-l-md border border-r-0 border-gray-500 bg-gray-800 px-3 text-gray-100 sm:text-sm">
+                <Bars3BottomLeftIcon className="h-6 w-6" />
+              </span>
+              <select
+                id="sort"
+                name="sort"
+                onChange={(e) => {
+                  setCurrentSort(e.target.value as Sort);
+                  router.push({
+                    pathname: router.pathname,
+                    query: router.query.userId
+                      ? { userId: router.query.userId }
+                      : {},
+                  });
+                }}
+                value={currentSort}
+                className="rounded-none border-r-0"
+              >
+                <option value="added">
+                  {intl.formatMessage(messages.sortAdded)}
+                </option>
+                <option value="modified">
+                  {intl.formatMessage(messages.sortModified)}
+                </option>
+              </select>
+              <Tooltip content={intl.formatMessage(messages.sortDirection)}>
+                <Button
+                  buttonType="default"
+                  className="z-40 mr-2 rounded-l-none border !border-gray-500 !bg-gray-800 !px-3 !text-gray-500 hover:!bg-gray-400 hover:!text-white"
+                  buttonSize="md"
+                  onClick={() =>
+                    setCurrentSortDirection(
+                      currentSortDirection === 'asc' ? 'desc' : 'asc'
+                    )
+                  }
+                >
+                  {currentSortDirection === 'asc' ? (
+                    <ArrowUpIcon className="h-6 w-6" />
+                  ) : (
+                    <ArrowDownIcon className="h-6 w-6" />
+                  )}
+                </Button>
+              </Tooltip>
+            </div>
+          )}
         </div>
       </div>
 
-      {data.serviceErrors &&
-        (data.serviceErrors.radarr.length > 0 ||
-          data.serviceErrors.sonarr.length > 0) &&
+      {!isMusic &&
+        mediaData?.serviceErrors &&
+        (mediaData.serviceErrors.radarr.length > 0 ||
+          mediaData.serviceErrors.sonarr.length > 0) &&
         (hasPermission(Permission.MANAGE_REQUESTS) ||
           hasPermission(Permission.REQUEST_ADVANCED)) && (
           <div className="service-error-banner">
@@ -303,8 +332,8 @@ const RequestList = () => {
             <span>
               {intl.formatMessage(messages.unableToConnect, {
                 services: [
-                  ...data.serviceErrors.radarr.map((s) => s.name),
-                  ...data.serviceErrors.sonarr.map((s) => s.name),
+                  ...mediaData.serviceErrors.radarr.map((s) => s.name),
+                  ...mediaData.serviceErrors.sonarr.map((s) => s.name),
                 ].join(', '),
               })}
             </span>
@@ -315,16 +344,20 @@ const RequestList = () => {
         <DeletionRequests />
       )}
 
-      {data.results.map((request) => {
-        return (
-          <div className="py-2" key={`request-list-${request.id}`}>
-            <RequestItem
-              request={request}
-              revalidateList={() => revalidate()}
-            />
-          </div>
-        );
-      })}
+      {isMusic
+        ? musicData?.results.map((request) => (
+            <div className="py-2" key={`music-request-${request.id}`}>
+              <MusicRequestItem request={request} />
+            </div>
+          ))
+        : mediaData?.results.map((request) => (
+            <div className="py-2" key={`request-list-${request.id}`}>
+              <RequestItem
+                request={request}
+                revalidateList={() => revalidate()}
+              />
+            </div>
+          ))}
 
       {data.results.length === 0 && (
         <div className="flex w-full flex-col items-center justify-center py-24 text-white">

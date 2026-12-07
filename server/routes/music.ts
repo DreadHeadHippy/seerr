@@ -8,6 +8,7 @@ import LidarrAPI, {
 } from '@server/api/servarr/lidarr';
 import dataSource from '@server/datasource';
 import { MusicBlocklist } from '@server/entity/MusicBlocklist';
+import { MusicRequest } from '@server/entity/MusicRequest';
 import type {
   MusicAlbumAddBody,
   MusicAlbumResult,
@@ -18,6 +19,8 @@ import type {
   MusicBlocklistResponse,
   MusicPersonalResponse,
   MusicPreviewResponse,
+  MusicRequestItem,
+  MusicRequestsResponse,
   MusicSearchResponse,
 } from '@server/interfaces/api/musicInterfaces';
 import type { DiscoveryContext } from '@server/lib/music';
@@ -313,6 +316,160 @@ musicRoutes.get<never, MusicSearchResponse, never, { query?: string }>(
   }
 );
 
+/** Everyone sees their own music requests; these permissions see all of them. */
+const canSeeAllMusicRequests = (req: Request) =>
+  !!req.user?.hasPermission(
+    [Permission.MANAGE_REQUESTS, Permission.REQUEST_VIEW],
+    { type: 'or' }
+  );
+
+const mapMusicRequest = (
+  row: MusicRequest,
+  extra: Partial<MusicRequestItem> = {}
+): MusicRequestItem => ({
+  id: row.id,
+  foreignArtistId: row.foreignArtistId,
+  artistName: row.artistName,
+  foreignAlbumId: row.foreignAlbumId ?? undefined,
+  albumTitle: row.albumTitle ?? undefined,
+  // Music is always auto-approved: the request goes straight to Lidarr.
+  status: 'approved',
+  ...extra,
+  createdAt: new Date(row.createdAt).toISOString(),
+  requestedBy: row.requestedBy
+    ? {
+        id: row.requestedBy.id,
+        displayName: row.requestedBy.displayName,
+        avatar: row.requestedBy.avatar,
+      }
+    : undefined,
+});
+
+/**
+ * Logs who requested what: one row per user per artist or album, so asking
+ * again is a no-op. Never fails the request itself.
+ */
+const recordMusicRequest = async (
+  req: Request,
+  details: Pick<MusicRequest, 'foreignArtistId' | 'artistName' | 'serverId'> &
+    Partial<Pick<MusicRequest, 'foreignAlbumId' | 'albumTitle'>>
+) => {
+  if (!req.user || !details.foreignArtistId) {
+    return;
+  }
+
+  const requestKey = [
+    req.user.id,
+    details.foreignArtistId,
+    details.foreignAlbumId ?? '',
+  ].join('|');
+
+  try {
+    const repo = dataSource.getRepository(MusicRequest);
+
+    if (await repo.exist({ where: { requestKey } })) {
+      return;
+    }
+
+    await repo.save(
+      new MusicRequest({ ...details, requestKey, requestedBy: req.user })
+    );
+  } catch (e) {
+    // A concurrent duplicate hits the unique key; anything else is worth a log.
+    if (
+      await dataSource
+        .getRepository(MusicRequest)
+        .exist({ where: { requestKey } })
+        .catch(() => false)
+    ) {
+      return;
+    }
+
+    logger.error('Failed to record music request', {
+      label: 'API',
+      errorMessage: e.message,
+      foreignArtistId: details.foreignArtistId,
+    });
+  }
+};
+
+/**
+ * Adds artwork and live status from Lidarr to a page of requests. Best
+ * effort: if Lidarr is unreachable the requests still list, as approved.
+ */
+const enrichMusicRequests = async (
+  rows: MusicRequest[]
+): Promise<MusicRequestItem[]> => {
+  const lidarrSettings = getDefaultLidarr();
+
+  if (!lidarrSettings || rows.length === 0) {
+    return rows.map((row) => mapMusicRequest(row));
+  }
+
+  try {
+    const lidarr = createLidarrClient(lidarrSettings);
+    const [library, downloads] = await Promise.all([
+      lidarr.getLibraryArtists(),
+      getMusicDownloads(lidarr),
+    ]);
+    const artists = new Map(library.map((a) => [a.foreignArtistId, a]));
+    const albumHasFiles = new Map<string, boolean>();
+
+    await Promise.all(
+      [...new Set(rows.map((row) => row.foreignAlbumId).filter(Boolean))].map(
+        async (id) => {
+          const album = await lidarr
+            .getLibraryAlbum(id as string)
+            .catch(() => undefined);
+
+          albumHasFiles.set(
+            id as string,
+            (album?.statistics?.trackFileCount ?? 0) > 0
+          );
+        }
+      )
+    );
+
+    return rows.map((row) => {
+      const artist = artists.get(row.foreignArtistId);
+      const download = row.foreignAlbumId
+        ? downloads.albums.get(row.foreignAlbumId)
+        : downloads.artists.get(row.foreignArtistId);
+      const available = row.foreignAlbumId
+        ? !!albumHasFiles.get(row.foreignAlbumId)
+        : (artist?.statistics?.trackFileCount ?? 0) > 0;
+
+      return mapMusicRequest(row, {
+        posterUrl: artist
+          ? (mapArtist(artist, lidarrSettings, false).posterUrl ??
+            mapArtist(artist, lidarrSettings, false).fanartUrl)
+          : undefined,
+        download,
+        status: download ? 'processing' : available ? 'available' : 'approved',
+      });
+    });
+  } catch (e) {
+    logger.warn('Could not load Lidarr status for music requests', {
+      label: 'API',
+      errorMessage: e.message,
+    });
+
+    return rows.map((row) => mapMusicRequest(row));
+  }
+};
+
+/** An artist's request history, limited to what this user may see. */
+const getArtistRequests = async (req: Request, foreignArtistId: string) => {
+  const rows = await dataSource.getRepository(MusicRequest).find({
+    where: canSeeAllMusicRequests(req)
+      ? { foreignArtistId }
+      : { foreignArtistId, requestedBy: { id: req.user?.id } },
+    order: { createdAt: 'DESC' },
+  });
+
+  return enrichMusicRequests(rows);
+};
+
 interface RequestOverrides {
   serverId?: number;
   profileId?: number;
@@ -442,15 +599,17 @@ musicRoutes.get<{ foreignArtistId: string }, MusicArtistDetails>(
         lidarrSettings,
         !!req.user?.hasPermission(Permission.MANAGE_REQUESTS)
       );
-      const [details, downloads] = await Promise.all([
+      const [details, downloads, requests] = await Promise.all([
         getArtistDetails(context, foreignArtistId),
         getMusicDownloads(context.lidarr),
+        getArtistRequests(req, foreignArtistId),
       ]);
 
       return res.status(200).json(
         attachDownloads(
           {
             ...details,
+            requests,
             artist: {
               ...details.artist,
               blocklisted: blocklisted || undefined,
@@ -514,6 +673,12 @@ musicRoutes.post<never, MusicArtistResult, MusicArtistAddBody>(
         monitorNewItems,
       });
 
+      await recordMusicRequest(req, {
+        foreignArtistId,
+        artistName: artist.artistName,
+        serverId: lidarrSettings.id,
+      });
+
       logger.info('Artist added to Lidarr', {
         label: 'Lidarr',
         userId: req.user?.id,
@@ -574,6 +739,16 @@ musicRoutes.post<never, Partial<MusicAlbumResult>, MusicAlbumAddBody>(
           ).replace(/\/$/, '')}/album/${foreignAlbumId}`
         : undefined;
 
+      await recordMusicRequest(req, {
+        foreignArtistId:
+          album.artist?.foreignArtistId ?? req.body.foreignArtistId ?? '',
+        artistName:
+          album.artist?.artistName ?? req.body.artistName ?? 'Unknown artist',
+        foreignAlbumId,
+        albumTitle: album.title,
+        serverId: lidarrSettings.id,
+      });
+
       logger.info('Album requested in Lidarr', {
         label: 'Lidarr',
         userId: req.user?.id,
@@ -610,6 +785,63 @@ musicRoutes.post<never, Partial<MusicAlbumResult>, MusicAlbumAddBody>(
     }
   }
 );
+
+/**
+ * Music requests, newest first. Users see their own; anyone with Manage
+ * Requests or View Requests sees everyone's (optionally filtered).
+ */
+musicRoutes.get<
+  never,
+  MusicRequestsResponse,
+  never,
+  { take?: string; skip?: string; requestedBy?: string; artist?: string }
+>('/requests', async (req, res, next) => {
+  const take = Math.min(Math.max(Number(req.query.take) || 20, 1), 100);
+  const skip = Math.max(Number(req.query.skip) || 0, 0);
+  const requestedBy = Number(req.query.requestedBy) || undefined;
+
+  try {
+    const where: Record<string, unknown> = {};
+
+    if (canSeeAllMusicRequests(req)) {
+      if (requestedBy) {
+        where.requestedBy = { id: requestedBy };
+      }
+    } else {
+      where.requestedBy = { id: req.user?.id };
+    }
+
+    if (typeof req.query.artist === 'string' && req.query.artist) {
+      where.foreignArtistId = req.query.artist;
+    }
+
+    const [rows, total] = await dataSource
+      .getRepository(MusicRequest)
+      .findAndCount({
+        where,
+        order: { createdAt: 'DESC' },
+        take,
+        skip,
+      });
+
+    return res.status(200).json({
+      pageInfo: {
+        pages: Math.ceil(total / take),
+        pageSize: take,
+        results: total,
+        page: Math.floor(skip / take) + 1,
+      },
+      results: await enrichMusicRequests(rows),
+    });
+  } catch (e) {
+    logger.error('Failed to load music requests', {
+      label: 'API',
+      errorMessage: e.message,
+    });
+
+    return next({ status: 500, message: 'Unable to load music requests.' });
+  }
+});
 
 /** Blocklisted artists. Managing the music blocklist is admin only. */
 musicRoutes.get<never, MusicBlocklistResponse>(

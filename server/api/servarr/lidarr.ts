@@ -79,6 +79,7 @@ export interface LidarrAlbum {
   profileId: number;
   duration: number;
   albumType: string;
+  artist?: { artistName?: string; foreignArtistId?: string };
   statistics: {
     trackFileCount: number;
     trackCount: number;

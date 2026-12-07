@@ -6,6 +6,7 @@ import IssueComment from '@server/entity/IssueComment';
 import Media from '@server/entity/Media';
 import { MediaRequest } from '@server/entity/MediaRequest';
 import { MusicBlocklist } from '@server/entity/MusicBlocklist';
+import { MusicRequest } from '@server/entity/MusicRequest';
 import OverrideRule from '@server/entity/OverrideRule';
 import Season from '@server/entity/Season';
 import SeasonRequest from '@server/entity/SeasonRequest';
@@ -35,6 +36,7 @@ const entities = [
   Media,
   MediaRequest,
   MusicBlocklist,
+  MusicRequest,
   OverrideRule,
   Season,
   SeasonRequest,

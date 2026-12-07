@@ -8508,6 +8508,72 @@ paths:
                       type: object
         '404':
           description: Artist not found
+  /music/requests:
+    get:
+      summary: Music requests
+      description: Lists who requested which artist or album, newest first. Music requests are always auto-approved and have no quota. Users see their own requests; users with `MANAGE_REQUESTS` or `REQUEST_VIEW` see everyone's.
+      tags:
+        - music
+      parameters:
+        - in: query
+          name: take
+          schema:
+            type: number
+            example: 20
+        - in: query
+          name: skip
+          schema:
+            type: number
+            example: 0
+        - in: query
+          name: requestedBy
+          description: Only requests by this user ID (ignored for users who can only see their own).
+          schema:
+            type: number
+        - in: query
+          name: artist
+          description: Only requests for this MusicBrainz artist ID.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Music requests
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  pageInfo:
+                    $ref: '#/components/schemas/PageInfo'
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: number
+                        foreignArtistId:
+                          type: string
+                        artistName:
+                          type: string
+                        foreignAlbumId:
+                          type: string
+                        albumTitle:
+                          type: string
+                        status:
+                          type: string
+                          example: approved
+                        createdAt:
+                          type: string
+                        requestedBy:
+                          type: object
+                          properties:
+                            id:
+                              type: number
+                            displayName:
+                              type: string
+                            avatar:
+                              type: string
   /music/blocklist:
     get:
       summary: Blocklisted artists
