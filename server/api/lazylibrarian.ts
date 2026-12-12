@@ -73,9 +73,12 @@ export default class LazyLibrarianAPI {
 
       return data as T;
     } catch (e) {
-      throw new Error(`[LazyLibrarian] ${cmd} failed: ${e.message}`, {
-        cause: e,
-      });
+      throw Object.assign(
+        new Error(`[LazyLibrarian] ${cmd} failed: ${e.message}`, {
+          cause: e,
+        }),
+        { unreachable: !e?.response }
+      );
     }
   }
 
@@ -117,9 +120,34 @@ export default class LazyLibrarianAPI {
       .filter((r) => r.bookId && r.title);
   }
 
-  /** Adds the book to LazyLibrarian's database and waits until it is there. */
-  public addBook(bookId: string): Promise<void> {
-    return this.mustBeOk('addBook', { id: bookId, wait: 1 });
+  /**
+   * Adds the book to LazyLibrarian's database. LazyLibrarian does this in
+   * the background and answers OK straight away, so wait until the book is
+   * listed before using it.
+   */
+  public async addBook(
+    bookId: string,
+    { timeoutMs = 90000, intervalMs = 3000 } = {}
+  ): Promise<void> {
+    if ((await this.getAllBooks()).has(bookId)) {
+      return;
+    }
+
+    await this.mustBeOk('addBook', { id: bookId });
+
+    const deadline = Date.now() + timeoutMs;
+
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, intervalMs));
+
+      if ((await this.getAllBooks()).has(bookId)) {
+        return;
+      }
+    }
+
+    throw new Error(
+      '[LazyLibrarian] the book was not added to its library in time'
+    );
   }
 
   public queueBook(bookId: string, type: BookFormat): Promise<void> {

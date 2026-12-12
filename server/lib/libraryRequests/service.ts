@@ -122,7 +122,12 @@ export const dispatchRequest = async (
     request.status = request.attempts > 0 ? 'failed' : 'pending';
     request.nextAttemptAt =
       request.status === 'failed' ? new Date(now.getTime() + 15 * 60000) : null;
-    request.lastError = UNREACHABLE_MESSAGE;
+    // Say what happened: a network problem or an answer from the app.
+    request.lastError = e?.unreachable
+      ? UNREACHABLE_MESSAGE
+      : `The download app reported a problem: ${String(e?.message ?? e)
+          .replace(/^\[[^\]]+\]\s*/, '')
+          .slice(0, 200)}`;
 
     logger.warn('Unable to send a request to its download app', {
       label: LABEL,

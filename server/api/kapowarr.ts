@@ -73,9 +73,12 @@ export default class KapowarrAPI {
       return data.result;
     } catch (e) {
       const apiError = e?.response?.data?.error;
-      throw new Error(`[Kapowarr] ${action} failed: ${apiError ?? e.message}`, {
-        cause: e,
-      });
+      throw Object.assign(
+        new Error(`[Kapowarr] ${action} failed: ${apiError ?? e.message}`, {
+          cause: e,
+        }),
+        { unreachable: !e?.response && !apiError }
+      );
     }
   }
 
