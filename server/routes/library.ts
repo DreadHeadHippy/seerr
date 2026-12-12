@@ -1,3 +1,4 @@
+import { getBrowseRows } from '@server/api/openlibrary';
 import dataSource from '@server/datasource';
 import type { LibraryKind } from '@server/entity/LibraryRequest';
 import { LIBRARY_KINDS, LibraryRequest } from '@server/entity/LibraryRequest';
@@ -67,6 +68,27 @@ libraryRoutes.get('/kinds', (_req, res) => {
     audiobook: !!lazylibrarian?.hostname,
     magazine: !!lazylibrarian?.hostname,
   });
+});
+
+libraryRoutes.get('/browse', async (req, res, next) => {
+  if (req.query.kind !== 'book' && req.query.kind !== 'audiobook') {
+    return res.status(200).json([]);
+  }
+
+  if (!isKindConfigured(req.query.kind)) {
+    return next({ status: 404, message: 'This request type is not set up.' });
+  }
+
+  try {
+    return res.status(200).json(await getBrowseRows());
+  } catch (e) {
+    logger.error('Library browse failed', {
+      label: 'Library Requests',
+      errorMessage: e.message,
+    });
+
+    return res.status(200).json([]);
+  }
 });
 
 libraryRoutes.get<
@@ -153,8 +175,46 @@ libraryRoutes.post<never, LibraryRequestItem, Partial<LibraryResult>>(
       return next({ status: 404, message: 'This request type is not set up.' });
     }
 
+    let resolvedId = String(externalId);
+
+    // Browse items come from a public catalogue; look the title up in
+    // LazyLibrarian so the request uses its own book id.
+    if (resolvedId.startsWith('ol:')) {
+      if (kind !== 'book' && kind !== 'audiobook') {
+        return next({ status: 400, message: 'Unsupported request.' });
+      }
+
+      try {
+        const found = await createLazyLibrarian().findBook(
+          [title, req.body.creator].filter(Boolean).join(' ')
+        );
+        const norm = (v: string) => v.toLowerCase().replace(/[^a-z0-9]/g, '');
+        const match =
+          found.find((f) => norm(f.title) === norm(String(title))) ?? found[0];
+
+        if (!match) {
+          return next({
+            status: 404,
+            message: 'This title was not found. Try searching for it instead.',
+          });
+        }
+
+        resolvedId = match.bookId;
+      } catch (e) {
+        logger.error('Failed to look up a browsed title', {
+          label: 'Library Requests',
+          errorMessage: e.message,
+        });
+
+        return next({
+          status: 502,
+          message: 'The title could not be looked up. Please try again.',
+        });
+      }
+    }
+
     const repo = dataSource.getRepository(LibraryRequest);
-    const requestKey = [req.user.id, kind, externalId].join('|');
+    const requestKey = [req.user.id, kind, resolvedId].join('|');
 
     try {
       const existing = await repo.findOne({ where: { requestKey } });
@@ -167,7 +227,7 @@ libraryRoutes.post<never, LibraryRequestItem, Partial<LibraryResult>>(
         new LibraryRequest({
           kind,
           requestKey,
-          externalId: String(externalId),
+          externalId: resolvedId,
           title: String(title).slice(0, 300),
           creator: req.body.creator?.slice(0, 300),
           year: req.body.year?.slice(0, 20),

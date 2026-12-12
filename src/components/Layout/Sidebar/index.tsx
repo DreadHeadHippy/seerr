@@ -35,7 +35,7 @@ export const menuMessages = defineMessages('components.Layout.Sidebar', {
   browsemovies: 'Movies',
   browsetv: 'Series',
   browsemusic: 'Music',
-  browselibrary: 'Comics & Books',
+  browselibrary: 'Reading',
   requests: 'Requests',
   inprogress: 'In Progress',
   mymedia: 'My Media',

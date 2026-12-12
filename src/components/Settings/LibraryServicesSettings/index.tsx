@@ -8,7 +8,7 @@ import { useIntl } from 'react-intl';
 import useSWR from 'swr';
 
 const messages = defineMessages('components.Settings.LibraryServicesSettings', {
-  heading: 'Comics and Books',
+  heading: 'Comics, Books, Audiobooks and Magazines',
   description:
     'Kapowarr handles comic requests. LazyLibrarian handles book, audiobook and magazine requests. A request type is switched on once its app has a host name.',
   kapowarr: 'Kapowarr (comics)',

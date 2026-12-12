@@ -17,7 +17,7 @@ import useSWR from 'swr';
 type Kind = LibraryResult['kind'];
 
 const messages = defineMessages('components.Library', {
-  title: 'Comics & Books',
+  title: 'Comics, Books, Audiobooks & Magazines',
   comic: 'Comics',
   book: 'Books',
   audiobook: 'Audiobooks',
@@ -42,6 +42,10 @@ const messages = defineMessages('components.Library', {
   available: 'Available',
   failed: 'Not found yet',
   retryAt: 'Next try {when}',
+  browse: 'Browse',
+  browseNote: 'Suggestions come from Open Library. Search for anything else.',
+  requestLookupFailed:
+    'That title could not be requested. Try searching for it.',
 });
 
 const STATUS_TYPE: Record<
@@ -100,6 +104,17 @@ const Library = () => {
     }
   };
 
+  const browsable = activeKind === 'book' || activeKind === 'audiobook';
+  const { data: browseRows } = useSWR<
+    {
+      id: string;
+      title: string;
+      items: Omit<LibraryResult, 'kind'>[];
+    }[]
+  >(browsable ? `/api/v1/library/browse?kind=${activeKind}` : null, {
+    revalidateOnFocus: false,
+  });
+
   const request = async (result: LibraryResult) => {
     const key = `${result.kind}:${result.externalId}`;
 
@@ -108,7 +123,13 @@ const Library = () => {
       setSent((current) => new Set(current).add(key));
       mutate();
     } catch {
-      setError(intl.formatMessage(messages.requestFailed));
+      setError(
+        intl.formatMessage(
+          result.externalId.startsWith('ol:')
+            ? messages.requestLookupFailed
+            : messages.requestFailed
+        )
+      );
     }
   };
 
@@ -227,6 +248,67 @@ const Library = () => {
             </li>
           ))}
         </ul>
+      )}
+      {!results && browsable && browseRows && browseRows.length > 0 && (
+        <div className="mb-10">
+          <h2 className="mb-1 text-xl font-semibold text-white">
+            {intl.formatMessage(messages.browse)}
+          </h2>
+          <p className="mb-3 text-sm text-gray-400">
+            {intl.formatMessage(messages.browseNote)}
+          </p>
+          {browseRows.map((row) => (
+            <div key={row.id} className="mb-6">
+              <h3 className="mb-2 text-lg font-semibold text-gray-200">
+                {row.title}
+              </h3>
+              <ul className="flex gap-3 overflow-x-auto pb-2">
+                {row.items.map((item) => {
+                  const result: LibraryResult = {
+                    ...item,
+                    kind: activeKind as Kind,
+                  };
+                  const done = sent.has(`${result.kind}:${result.externalId}`);
+
+                  return (
+                    <li
+                      key={item.externalId}
+                      className="w-36 flex-shrink-0 rounded-lg bg-gray-800 p-2"
+                    >
+                      {item.coverUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={item.coverUrl}
+                          alt=""
+                          className="mb-2 h-48 w-full rounded object-cover"
+                          loading="lazy"
+                        />
+                      ) : (
+                        <div className="mb-2 h-48 w-full rounded bg-gray-700" />
+                      )}
+                      <div className="truncate text-sm font-semibold text-white">
+                        {item.title}
+                      </div>
+                      <div className="mb-2 truncate text-xs text-gray-400">
+                        {item.creator}
+                      </div>
+                      <Button
+                        buttonType="primary"
+                        className="w-full"
+                        disabled={done}
+                        onClick={() => request(result)}
+                      >
+                        {intl.formatMessage(
+                          done ? messages.requested : messages.request
+                        )}
+                      </Button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+        </div>
       )}
       <h2 className="mb-3 text-xl font-semibold text-white">
         {intl.formatMessage(messages.requests)}
