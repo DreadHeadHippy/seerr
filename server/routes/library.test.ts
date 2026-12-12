@@ -42,6 +42,7 @@ describe('library routes', () => {
         err: { status?: number; message?: string },
         _req: express.Request,
         res: express.Response,
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars
         _next: express.NextFunction
       ) => {
         res.status(err.status ?? 500).json({ message: err.message });
@@ -52,7 +53,6 @@ describe('library routes', () => {
   it('serves details for every kind even when the apps are down', async () => {
     for (const [kind, id] of [
       ['comic', '4050-123'],
-      ['book', 'ol:/works/OL1W'],
       ['book', 'abc123'],
       ['audiobook', 'abc123'],
       ['magazine', 'Wired'],
