@@ -2,7 +2,7 @@ import Badge from '@app/components/Common/Badge';
 import Button from '@app/components/Common/Button';
 import LoadingSpinner from '@app/components/Common/LoadingSpinner';
 import PageTitle from '@app/components/Common/PageTitle';
-import { useLibraryRequest } from '@app/components/Library/shared';
+import { buildQuery, useLibraryRequest } from '@app/components/Library/shared';
 import { Permission, useUser } from '@app/hooks/useUser';
 import globalMessages from '@app/i18n/globalMessages';
 import ErrorPage from '@app/pages/_error';
@@ -59,23 +59,17 @@ const LibraryDetails = () => {
   const { request, busy, failed, sent } = useLibraryRequest();
   const { kind, id, title, creator } = router.query;
   const ready = typeof kind === 'string' && typeof id === 'string';
-  const params = new URLSearchParams();
-
-  if (ready) {
-    params.set('kind', kind);
-    params.set('id', id);
-
-    if (typeof title === 'string') {
-      params.set('title', title);
-    }
-
-    if (typeof creator === 'string') {
-      params.set('creator', creator);
-    }
-  }
+  const query = ready
+    ? buildQuery({
+        kind,
+        id,
+        title: typeof title === 'string' ? title : undefined,
+        creator: typeof creator === 'string' ? creator : undefined,
+      })
+    : '';
 
   const { data, error, mutate } = useSWR<LibraryDetail>(
-    ready ? `/api/v1/library/item?${params.toString()}` : null,
+    ready ? `/api/v1/library/item?${query}` : null,
     { revalidateOnFocus: false, refreshInterval: 15000 }
   );
 

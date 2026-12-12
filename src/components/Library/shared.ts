@@ -9,22 +9,26 @@ import { useSWRConfig } from 'swr';
 
 export type LibraryKindName = LibraryResult['kind'];
 
+/**
+ * A query string with spaces as %20. The API's request validator rejects the
+ * "+" that URLSearchParams writes, so never use that for API calls.
+ */
+export const buildQuery = (values: Record<string, string | undefined>) =>
+  Object.entries(values)
+    .filter(([, value]) => value !== undefined && value !== '')
+    .map(([key, value]) => `${key}=${encodeURIComponent(value as string)}`)
+    .join('&');
+
 /** One page for every title, like /movie/123 and /music/artist/123. */
 export const libraryHref = (
   item: Pick<LibraryResult, 'kind' | 'externalId' | 'title' | 'creator'>
-): string => {
-  const params = new URLSearchParams({
+): string =>
+  `/library/item?${buildQuery({
     kind: item.kind,
     id: item.externalId,
     title: item.title,
-  });
-
-  if (item.creator) {
-    params.set('creator', item.creator);
-  }
-
-  return `/library/item?${params.toString()}`;
-};
+    creator: item.creator,
+  })}`;
 
 /** The same badges the movie, series and music cards use. */
 export const toMediaStatus = (
