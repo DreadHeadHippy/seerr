@@ -12,6 +12,8 @@ info:
 tags:
   - name: public
     description: Public API endpoints requiring no authentication.
+  - name: library
+    description: Comic, book, audiobook and magazine requests.
   - name: settings
     description: Endpoints related to Seerr's settings and configuration.
   - name: auth
@@ -8741,6 +8743,186 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MusicAlbumResult'
+  /library/kinds:
+    get:
+      summary: Comic and book request types that are switched on
+      tags:
+        - library
+      responses:
+        '200':
+          description: Kinds
+          content:
+            application/json:
+              schema:
+                type: object
+  /library/search:
+    get:
+      summary: Search for a comic, book, audiobook or magazine
+      tags:
+        - library
+      parameters:
+        - in: query
+          name: kind
+          required: true
+          schema:
+            type: string
+        - in: query
+          name: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Results
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+  /library/request:
+    post:
+      summary: Request a comic, book, audiobook or magazine
+      tags:
+        - library
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '201':
+          description: Request created
+          content:
+            application/json:
+              schema:
+                type: object
+  /library/requests:
+    get:
+      summary: List comic, book, audiobook and magazine requests
+      tags:
+        - library
+      parameters:
+        - in: query
+          name: kind
+          schema:
+            type: string
+        - in: query
+          name: take
+          schema:
+            type: number
+        - in: query
+          name: skip
+          schema:
+            type: number
+      responses:
+        '200':
+          description: Requests
+          content:
+            application/json:
+              schema:
+                type: object
+  /library/requests/{id}:
+    delete:
+      summary: Remove a request record
+      tags:
+        - library
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: number
+      responses:
+        '204':
+          description: Removed
+  /library/requests/{id}/retry:
+    post:
+      summary: Retry a failed request now
+      tags:
+        - library
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: number
+      responses:
+        '200':
+          description: Request retried
+          content:
+            application/json:
+              schema:
+                type: object
+  /settings/library-services/{service}:
+    get:
+      summary: Get Kapowarr or LazyLibrarian settings
+      tags:
+        - settings
+      parameters:
+        - in: path
+          name: service
+          required: true
+          schema:
+            type: string
+            enum: [kapowarr, lazylibrarian]
+      responses:
+        '200':
+          description: Settings (the API key is never returned)
+          content:
+            application/json:
+              schema:
+                type: object
+    put:
+      summary: Save Kapowarr or LazyLibrarian settings
+      tags:
+        - settings
+      parameters:
+        - in: path
+          name: service
+          required: true
+          schema:
+            type: string
+            enum: [kapowarr, lazylibrarian]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema:
+                type: object
+  /settings/library-services/{service}/test:
+    post:
+      summary: Test a Kapowarr or LazyLibrarian connection
+      tags:
+        - settings
+      parameters:
+        - in: path
+          name: service
+          required: true
+          schema:
+            type: string
+            enum: [kapowarr, lazylibrarian]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Connected
+          content:
+            application/json:
+              schema:
+                type: object
   /regions:
     get:
       summary: Regions supported by TMDB
