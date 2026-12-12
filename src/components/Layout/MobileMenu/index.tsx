@@ -8,6 +8,7 @@ import { Permission, useUser } from '@app/hooks/useUser';
 import { Transition } from '@headlessui/react';
 import {
   ArrowDownTrayIcon,
+  BookOpenIcon,
   ClockIcon,
   CogIcon,
   EllipsisHorizontalIcon,
@@ -22,6 +23,7 @@ import {
 } from '@heroicons/react/24/outline';
 import {
   ArrowDownTrayIcon as FilledArrowDownTrayIcon,
+  BookOpenIcon as FilledBookOpenIcon,
   ClockIcon as FilledClockIcon,
   CogIcon as FilledCogIcon,
   ExclamationTriangleIcon as FilledExclamationTriangleIcon,
@@ -113,6 +115,14 @@ const MobileMenu = ({
       svgIconSelected: <FilledMusicalNoteIcon className="h-6 w-6" />,
       activeRegExp: /^\/music/,
       mediaType: 'music',
+    },
+    {
+      href: '/library',
+      content: intl.formatMessage(menuMessages.browselibrary),
+      svgIcon: <BookOpenIcon className="h-6 w-6" />,
+      svgIconSelected: <FilledBookOpenIcon className="h-6 w-6" />,
+      activeRegExp: /^\/library/,
+      mediaType: 'library',
     },
     {
       href: '/requests',

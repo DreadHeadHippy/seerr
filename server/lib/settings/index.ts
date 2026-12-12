@@ -77,6 +77,23 @@ export interface QbittorrentSettings {
   password?: string;
 }
 
+/** Connection to Kapowarr or LazyLibrarian. Configured once hostname is set. */
+export interface LibraryServiceSettings {
+  hostname: string;
+  port: number;
+  apiKey: string;
+  useSsl: boolean;
+  baseUrl?: string;
+  externalUrl?: string;
+}
+
+export interface KapowarrSettings extends LibraryServiceSettings {
+  /** Kapowarr's id for the root folder new volumes are added to. */
+  rootFolderId?: number;
+}
+
+export type LazyLibrarianSettings = LibraryServiceSettings;
+
 export interface DVRSettings {
   id: number;
   name: string;
@@ -224,6 +241,8 @@ interface FullPublicSettings extends PublicSettings {
   series4kEnabled: boolean;
   musicEnabled: boolean;
   musicDiscoveryEnabled: boolean;
+  comicsEnabled: boolean;
+  booksEnabled: boolean;
   discoverRegion: string;
   streamingRegion: string;
   originalLanguage: string;
@@ -397,7 +416,8 @@ export type JobId =
   | 'image-cache-cleanup'
   | 'availability-sync'
   | 'process-blocklisted-tags'
-  | 'plex-permission-sync';
+  | 'plex-permission-sync'
+  | 'library-sync';
 
 export interface AllSettings {
   clientId: string;
@@ -413,6 +433,8 @@ export interface AllSettings {
   radarr: RadarrSettings[];
   sonarr: SonarrSettings[];
   lidarr: LidarrSettings[];
+  kapowarr: KapowarrSettings;
+  lazylibrarian: LazyLibrarianSettings;
   public: PublicSettings;
   notifications: NotificationSettings;
   jobs: Record<JobId, JobSettings>;
@@ -497,6 +519,8 @@ class Settings {
       radarr: [],
       sonarr: [],
       lidarr: [],
+      kapowarr: { hostname: '', port: 5656, apiKey: '', useSsl: false },
+      lazylibrarian: { hostname: '', port: 5299, apiKey: '', useSsl: false },
       public: {
         initialized: false,
       },
@@ -636,6 +660,9 @@ class Settings {
         'download-sync': {
           schedule: '0 * * * * *',
         },
+        'library-sync': {
+          schedule: '0 */5 * * * *',
+        },
         'download-sync-reset': {
           schedule: '0 0 1 * * *',
         },
@@ -763,6 +790,22 @@ class Settings {
     this.data.lidarr = data;
   }
 
+  get kapowarr(): KapowarrSettings {
+    return this.data.kapowarr;
+  }
+
+  set kapowarr(data: KapowarrSettings) {
+    this.data.kapowarr = data;
+  }
+
+  get lazylibrarian(): LazyLibrarianSettings {
+    return this.data.lazylibrarian;
+  }
+
+  set lazylibrarian(data: LazyLibrarianSettings) {
+    this.data.lazylibrarian = data;
+  }
+
   get public(): PublicSettings {
     return this.data.public;
   }
@@ -792,6 +835,8 @@ class Settings {
       musicEnabled: this.data.lidarr.length > 0,
       musicDiscoveryEnabled:
         this.data.lidarr.length > 0 && !!this.data.lastfm?.apiKey,
+      comicsEnabled: !!this.data.kapowarr?.hostname,
+      booksEnabled: !!this.data.lazylibrarian?.hostname,
       discoverRegion: this.data.main.discoverRegion,
       streamingRegion: this.data.main.streamingRegion,
       originalLanguage: this.data.main.originalLanguage,

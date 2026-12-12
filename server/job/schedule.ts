@@ -3,6 +3,7 @@ import blocklistedTagsProcessor from '@server/job/blocklistedTagsProcessor';
 import availabilitySync from '@server/lib/availabilitySync';
 import downloadTracker from '@server/lib/downloadtracker';
 import ImageProxy from '@server/lib/imageproxy';
+import { syncLibraryRequests } from '@server/lib/libraryRequests/service';
 import { syncPlexRequestPermissions } from '@server/lib/plexPermissionSync';
 import refreshToken from '@server/lib/refreshToken';
 import {
@@ -215,6 +216,26 @@ export const startJobs = (): void => {
     }),
     running: () => availabilitySync.running,
     cancelFn: () => availabilitySync.cancel(),
+  });
+
+  // Check comic and book requests every 5 minutes
+  scheduledJobs.push({
+    id: 'library-sync',
+    name: 'Comic and Book Request Sync',
+    type: 'process',
+    interval: 'minutes',
+    cronSchedule: jobs['library-sync'].schedule,
+    job: schedule.scheduleJob(jobs['library-sync'].schedule, () => {
+      logger.debug('Starting scheduled job: Comic and Book Request Sync', {
+        label: 'Jobs',
+      });
+      syncLibraryRequests().catch((e) => {
+        logger.error('Failed to sync comic and book requests', {
+          label: 'Library Requests',
+          errorMessage: e.message,
+        });
+      });
+    }),
   });
 
   // Run download sync every minute

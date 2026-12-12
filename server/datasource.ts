@@ -3,6 +3,7 @@ import DeletionRequest from '@server/entity/DeletionRequest';
 import DiscoverSlider from '@server/entity/DiscoverSlider';
 import Issue from '@server/entity/Issue';
 import IssueComment from '@server/entity/IssueComment';
+import { LibraryRequest } from '@server/entity/LibraryRequest';
 import Media from '@server/entity/Media';
 import { MediaRequest } from '@server/entity/MediaRequest';
 import { MusicBlocklist } from '@server/entity/MusicBlocklist';
@@ -33,6 +34,7 @@ const entities = [
   DiscoverSlider,
   Issue,
   IssueComment,
+  LibraryRequest,
   Media,
   MediaRequest,
   MusicBlocklist,

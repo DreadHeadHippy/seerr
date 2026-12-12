@@ -37,6 +37,7 @@ import discoverRoutes, { createTmdbWithRegionLanguage } from './discover';
 import downloadRoutes from './downloads';
 import issueRoutes from './issue';
 import issueCommentRoutes from './issueComment';
+import libraryRoutes from './library';
 import mediaRoutes from './media';
 import movieRoutes from './movie';
 import musicRoutes from './music';
@@ -180,6 +181,7 @@ router.use(
 router.use('/movie', isAuthenticated(), movieRoutes);
 router.use('/tv', isAuthenticated(), tvRoutes);
 router.use('/music', isAuthenticated(), musicRoutes);
+router.use('/library', isAuthenticated(), libraryRoutes);
 router.use('/media', isAuthenticated(), mediaRoutes);
 router.use('/person', isAuthenticated(), personRoutes);
 router.use('/collection', isAuthenticated(), collectionRoutes);

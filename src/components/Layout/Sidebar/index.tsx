@@ -11,6 +11,7 @@ import defineMessages from '@app/utils/defineMessages';
 import { Transition, TransitionChild } from '@headlessui/react';
 import {
   ArrowDownTrayIcon,
+  BookOpenIcon,
   ClockIcon,
   CogIcon,
   ExclamationTriangleIcon,
@@ -34,6 +35,7 @@ export const menuMessages = defineMessages('components.Layout.Sidebar', {
   browsemovies: 'Movies',
   browsetv: 'Series',
   browsemusic: 'Music',
+  browselibrary: 'Comics & Books',
   requests: 'Requests',
   inprogress: 'In Progress',
   mymedia: 'My Media',
@@ -92,6 +94,13 @@ const SidebarLinks: SidebarLinkProps[] = [
     svgIcon: <MusicalNoteIcon className="mr-3 h-6 w-6" />,
     activeRegExp: /^\/music/,
     mediaType: 'music',
+  },
+  {
+    href: '/library',
+    messagesKey: 'browselibrary',
+    svgIcon: <BookOpenIcon className="mr-3 h-6 w-6" />,
+    activeRegExp: /^\/library/,
+    mediaType: 'library',
   },
   {
     href: '/requests',

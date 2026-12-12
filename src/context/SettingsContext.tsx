@@ -21,6 +21,8 @@ const defaultSettings = {
   series4kEnabled: false,
   musicEnabled: false,
   musicDiscoveryEnabled: false,
+  comicsEnabled: false,
+  booksEnabled: false,
   discoverRegion: '',
   streamingRegion: '',
   originalLanguage: '',

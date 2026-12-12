@@ -249,6 +249,8 @@ CoreApp.getInitialProps = async (initialProps) => {
     series4kEnabled: false,
     musicEnabled: false,
     musicDiscoveryEnabled: false,
+    comicsEnabled: false,
+    booksEnabled: false,
     localLogin: true,
     mediaServerLogin: true,
     discoverRegion: '',

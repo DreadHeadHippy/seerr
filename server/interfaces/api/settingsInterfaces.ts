@@ -38,6 +38,8 @@ export interface PublicSettingsResponse {
   series4kEnabled: boolean;
   musicEnabled: boolean;
   musicDiscoveryEnabled: boolean;
+  comicsEnabled: boolean;
+  booksEnabled: boolean;
   discoverRegion: string;
   streamingRegion: string;
   originalLanguage: string;

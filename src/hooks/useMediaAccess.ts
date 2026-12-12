@@ -5,6 +5,7 @@ export interface MediaAccess {
   movie: boolean;
   tv: boolean;
   music: boolean;
+  library: boolean;
 }
 
 /**
@@ -42,6 +43,10 @@ const useMediaAccess = (): MediaAccess => {
     movie: movie || !restricted,
     tv: tv || !restricted,
     music: currentSettings.musicEnabled && (music || !restricted),
+    // Comics and books use the general Request permission.
+    library:
+      (currentSettings.comicsEnabled || currentSettings.booksEnabled) &&
+      (can([Permission.REQUEST]) || !restricted),
   };
 };
 

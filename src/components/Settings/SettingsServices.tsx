@@ -8,6 +8,7 @@ import LoadingSpinner from '@app/components/Common/LoadingSpinner';
 import Modal from '@app/components/Common/Modal';
 import PageTitle from '@app/components/Common/PageTitle';
 import LastfmSettings from '@app/components/Settings/LastfmSettings';
+import LibraryServicesSettings from '@app/components/Settings/LibraryServicesSettings';
 import LidarrModal from '@app/components/Settings/LidarrModal';
 import OverrideRuleModal from '@app/components/Settings/OverrideRule/OverrideRuleModal';
 import OverrideRuleTiles from '@app/components/Settings/OverrideRule/OverrideRuleTiles';
@@ -655,6 +656,7 @@ const SettingsServices = () => {
           </li>
         </ul>
       </div>
+      <LibraryServicesSettings />
       {overrideRuleModal.open && radarrData && sonarrData && (
         <OverrideRuleModal
           rule={overrideRuleModal.rule}
