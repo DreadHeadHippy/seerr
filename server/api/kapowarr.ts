@@ -22,6 +22,10 @@ export interface KapowarrSearchResult {
 export interface KapowarrVolume {
   id: number;
   comicvineId?: number;
+  title?: string;
+  year?: number;
+  publisher?: string;
+  description?: string;
   issueCount: number;
   issuesDownloaded: number;
 }
@@ -29,6 +33,10 @@ export interface KapowarrVolume {
 export interface KapowarrQueueItem {
   volumeId?: number;
   state?: string;
+  /** 0-100, when Kapowarr reports it. */
+  progress?: number;
+  sizeBytes?: number;
+  speedBytesPerSecond?: number;
 }
 
 interface Envelope<T> {
@@ -170,6 +178,13 @@ export default class KapowarrAPI {
     );
   }
 
+  /** The cover image of a volume in Kapowarr, as a stream. */
+  public async getCover(volumeId: number) {
+    return this.axios.get(`/volumes/${volumeId}/cover`, {
+      responseType: 'stream',
+    });
+  }
+
   public async getQueue(): Promise<KapowarrQueueItem[]> {
     const queue = await this.unwrap<Record<string, unknown>[]>(
       this.axios.get('/activity/queue'),
@@ -179,6 +194,9 @@ export default class KapowarrAPI {
     return (queue ?? []).map((item) => ({
       volumeId: num(item.volume_id),
       state: str(item.state) ?? str(item.status),
+      progress: num(item.progress),
+      sizeBytes: num(item.size),
+      speedBytesPerSecond: num(item.speed),
     }));
   }
 }
@@ -193,6 +211,10 @@ const toVolume = (v: Record<string, unknown>): KapowarrVolume | undefined => {
   return {
     id,
     comicvineId: num(v.comicvine_id),
+    title: str(v.title),
+    year: num(v.year),
+    publisher: str(v.publisher),
+    description: str(v.description),
     issueCount: num(v.issue_count) ?? 0,
     issuesDownloaded: num(v.issues_downloaded) ?? 0,
   };

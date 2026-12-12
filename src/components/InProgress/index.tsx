@@ -1,9 +1,12 @@
 import Header from '@app/components/Common/Header';
 import LoadingSpinner from '@app/components/Common/LoadingSpinner';
 import PageTitle from '@app/components/Common/PageTitle';
+import LibraryCard from '@app/components/Library/LibraryCard';
 import TmdbTitleCard from '@app/components/TitleCard/TmdbTitleCard';
+import useMediaAccess from '@app/hooks/useMediaAccess';
 import defineMessages from '@app/utils/defineMessages';
 import { downloadEtaMessages } from '@app/utils/downloadEta';
+import type { LibraryRequestItem } from '@server/interfaces/api/libraryInterfaces';
 import type { InProgressItem, InProgressPhase } from '@server/lib/inProgress';
 import { useIntl } from 'react-intl';
 import useSWR from 'swr';
@@ -19,7 +22,18 @@ export const inProgressMessages = defineMessages('components.InProgress', {
   inTheaters: 'In Theaters',
   notSent: 'Not Sent to Radarr/Sonarr',
   nothing: 'Nothing in progress right now.',
+  reading: 'Comics, Books, Audiobooks & Magazines',
 });
+
+/** Comic, book, audiobook and magazine requests that are not in yet. */
+export const useReadingInProgress = (refreshInterval: number) => {
+  const mediaAccess = useMediaAccess();
+
+  return useSWR<{ results: LibraryRequestItem[] }>(
+    mediaAccess.library ? '/api/v1/library/requests?open=true&take=100' : null,
+    { refreshInterval }
+  );
+};
 
 /** The list behind the page and the sidebar count. */
 export const useInProgress = (refreshInterval: number) =>
@@ -55,6 +69,8 @@ const InProgress = () => {
   // Phases change as downloads start and finish; the cards themselves
   // update live.
   const { data, error } = useInProgress(30 * 1000);
+  const { data: reading } = useReadingInProgress(30 * 1000);
+  const readingItems = reading?.results ?? [];
   const title = intl.formatMessage(inProgressMessages.inProgress);
 
   return (
@@ -66,7 +82,7 @@ const InProgress = () => {
         </Header>
       </div>
       {!data && !error && <LoadingSpinner />}
-      {data && data.results.length === 0 && (
+      {data && data.results.length === 0 && readingItems.length === 0 && (
         <div className="mt-32 w-full text-center text-2xl text-gray-400">
           {intl.formatMessage(inProgressMessages.nothing)}
         </div>
@@ -109,6 +125,39 @@ const InProgress = () => {
           </section>
         );
       })}
+      {readingItems.length > 0 && (
+        <section className="mb-8">
+          <h3 className="mb-3 text-xl font-bold text-gray-200">
+            {intl.formatMessage(inProgressMessages.reading)}
+            <span className="ml-2 text-base font-medium text-gray-400">
+              {readingItems.length}
+            </span>
+          </h3>
+          <ul className="cards-vertical">
+            {readingItems.map((item) => (
+              <li key={`reading-${item.id}`}>
+                <LibraryCard
+                  canExpand
+                  item={{
+                    kind: item.kind,
+                    externalId: item.externalId,
+                    title: item.title,
+                    creator: item.creator,
+                    year: item.year,
+                    coverUrl: item.coverUrl,
+                    status:
+                      item.status === 'downloading'
+                        ? 'processing'
+                        : item.status === 'failed'
+                          ? 'failed'
+                          : 'requested',
+                  }}
+                />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </>
   );
 };

@@ -1,6 +1,9 @@
 import Badge from '@app/components/Common/Badge';
 import StorageMeter from '@app/components/Common/StorageMeter';
-import { useInProgress } from '@app/components/InProgress';
+import {
+  useInProgress,
+  useReadingInProgress,
+} from '@app/components/InProgress';
 import VersionStatus from '@app/components/Layout/VersionStatus';
 import { useDeletionRequests } from '@app/components/RequestList/DeletionRequests';
 import useClickOutside from '@app/hooks/useClickOutside';
@@ -178,14 +181,19 @@ const Sidebar = ({
   // Downloading or importing. Searches and unreleased titles can sit for
   // ages, so they aren't counted.
   const { data: inProgress } = useInProgress(60 * 1000);
+  const { data: readingInProgress } = useReadingInProgress(60 * 1000);
   // Deletion requests wait on admins too; counted with the requests.
   const { data: deletions } = useDeletionRequests(
     hasPermission(Permission.MANAGE_REQUESTS)
   );
   const requestsCount = pendingRequestsCount + (deletions?.pending ?? 0);
-  const activeCount = (inProgress?.results ?? []).filter(
-    (item) => item.phase === 'downloading' || item.phase === 'importing'
-  ).length;
+  const activeCount =
+    (inProgress?.results ?? []).filter(
+      (item) => item.phase === 'downloading' || item.phase === 'importing'
+    ).length +
+    (readingInProgress?.results ?? []).filter(
+      (item) => item.status === 'downloading'
+    ).length;
 
   const visibleLinks = SidebarLinks.filter(
     (link) =>

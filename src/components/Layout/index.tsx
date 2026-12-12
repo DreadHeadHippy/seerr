@@ -118,9 +118,13 @@ const Layout = ({ children }: LayoutProps) => {
             >
               <ArrowLeftIcon className="w-7" />
             </button>
-            {/* On the Music page the top bar searches artists instead. */}
+            {/* On the Music and Reading pages the top bar searches those instead. */}
             {router.pathname === '/music' && currentSettings.musicEnabled ? (
               <MusicSearchInput />
+            ) : router.pathname === '/library' &&
+              (currentSettings.comicsEnabled ||
+                currentSettings.booksEnabled) ? (
+              <MusicSearchInput reading />
             ) : (
               <SearchInput />
             )}

@@ -4,6 +4,7 @@ import LoadingSpinner from '@app/components/Common/LoadingSpinner';
 import PageTitle from '@app/components/Common/PageTitle';
 import Tooltip from '@app/components/Common/Tooltip';
 import DeletionRequests from '@app/components/RequestList/DeletionRequests';
+import LibraryRequestItem from '@app/components/RequestList/LibraryRequestItem';
 import MusicRequestItem from '@app/components/RequestList/MusicRequestItem';
 import RequestItem from '@app/components/RequestList/RequestItem';
 import useMediaAccess from '@app/hooks/useMediaAccess';
@@ -21,6 +22,7 @@ import {
   CircleStackIcon,
   FunnelIcon,
 } from '@heroicons/react/24/solid';
+import type { LibraryRequestItem as LibraryRequestData } from '@server/interfaces/api/libraryInterfaces';
 import type { MusicRequestsResponse } from '@server/interfaces/api/musicInterfaces';
 import type { RequestResultsResponse } from '@server/interfaces/api/requestInterfaces';
 import Link from 'next/link';
@@ -32,6 +34,7 @@ import useSWR from 'swr';
 const messages = defineMessages('components.RequestList', {
   requests: 'Requests',
   music: 'Music',
+  reading: 'Comics, Books & More',
   showallrequests: 'Show All Requests',
   sortAdded: 'Most Recent',
   sortModified: 'Last Modified',
@@ -85,13 +88,15 @@ const RequestList = () => {
       ? `&requestedBy=${router.query.userId}`
       : '';
   const isMusic = currentMediaType === 'music';
+  const isReading = currentMediaType === 'reading';
+  const isOther = isMusic || isReading;
 
   const {
     data: mediaData,
     error: mediaError,
     mutate: revalidate,
   } = useSWR<RequestResultsResponse>(
-    isMusic
+    isOther
       ? null
       : `/api/v1/request?take=${currentPageSize}&skip=${
           pageIndex * currentPageSize
@@ -104,8 +109,19 @@ const RequestList = () => {
         }${requestedByQuery}`
       : null
   );
-  const data = isMusic ? musicData : mediaData;
-  const error = isMusic ? musicError : mediaError;
+  const { data: readingData, error: readingError } = useSWR<{
+    pageInfo: MusicRequestsResponse['pageInfo'];
+    results: LibraryRequestData[];
+  }>(
+    isReading
+      ? `/api/v1/library/requests?take=${currentPageSize}&skip=${
+          pageIndex * currentPageSize
+        }${requestedByQuery}`
+      : null,
+    { refreshInterval: 15000 }
+  );
+  const data = isMusic ? musicData : isReading ? readingData : mediaData;
+  const error = isMusic ? musicError : isReading ? readingError : mediaError;
 
   // Restore last set filter values on component mount
   useEffect(() => {
@@ -219,9 +235,14 @@ const RequestList = () => {
                   {intl.formatMessage(messages.music)}
                 </option>
               )}
+              {mediaAccess.library && (
+                <option value="reading">
+                  {intl.formatMessage(messages.reading)}
+                </option>
+              )}
             </select>
           </div>
-          {!isMusic && (
+          {!isOther && (
             <div className="mb-2 flex flex-grow sm:mb-0 sm:mr-2 lg:flex-grow-0">
               <span className="inline-flex cursor-default items-center rounded-l-md border border-r-0 border-gray-500 bg-gray-800 px-3 text-sm text-gray-100">
                 <FunnelIcon className="h-6 w-6" />
@@ -271,7 +292,7 @@ const RequestList = () => {
               </select>
             </div>
           )}
-          {!isMusic && (
+          {!isOther && (
             <div className="mb-2 flex flex-grow sm:mb-0 lg:flex-grow-0">
               <span className="inline-flex cursor-default items-center rounded-l-md border border-r-0 border-gray-500 bg-gray-800 px-3 text-gray-100 sm:text-sm">
                 <Bars3BottomLeftIcon className="h-6 w-6" />
@@ -321,7 +342,7 @@ const RequestList = () => {
         </div>
       </div>
 
-      {!isMusic &&
+      {!isOther &&
         mediaData?.serviceErrors &&
         (mediaData.serviceErrors.radarr.length > 0 ||
           mediaData.serviceErrors.sonarr.length > 0) &&
@@ -344,20 +365,26 @@ const RequestList = () => {
         <DeletionRequests />
       )}
 
-      {isMusic
-        ? musicData?.results.map((request) => (
-            <div className="py-2" key={`music-request-${request.id}`}>
-              <MusicRequestItem request={request} />
+      {isReading
+        ? readingData?.results.map((request) => (
+            <div className="py-2" key={`reading-request-${request.id}`}>
+              <LibraryRequestItem request={request} />
             </div>
           ))
-        : mediaData?.results.map((request) => (
-            <div className="py-2" key={`request-list-${request.id}`}>
-              <RequestItem
-                request={request}
-                revalidateList={() => revalidate()}
-              />
-            </div>
-          ))}
+        : isMusic
+          ? musicData?.results.map((request) => (
+              <div className="py-2" key={`music-request-${request.id}`}>
+                <MusicRequestItem request={request} />
+              </div>
+            ))
+          : mediaData?.results.map((request) => (
+              <div className="py-2" key={`request-list-${request.id}`}>
+                <RequestItem
+                  request={request}
+                  revalidateList={() => revalidate()}
+                />
+              </div>
+            ))}
 
       {data.results.length === 0 && (
         <div className="flex w-full flex-col items-center justify-center py-24 text-white">

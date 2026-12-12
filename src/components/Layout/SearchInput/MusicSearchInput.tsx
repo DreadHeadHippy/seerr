@@ -8,6 +8,7 @@ import { useIntl } from 'react-intl';
 
 const messages = defineMessages('components.Layout.SearchInput', {
   searchArtistsPlaceholder: 'Search Artists',
+  searchReadingPlaceholder: 'Search Comics, Books, Audiobooks & Magazines',
 });
 
 const queryFromRouter = (query: string | string[] | undefined) =>
@@ -18,7 +19,7 @@ const queryFromRouter = (query: string | string[] | undefined) =>
  * Music page reads `?query=`) instead of going to the movie and series
  * search, so the Music page needs no search box of its own.
  */
-const MusicSearchInput = () => {
+const MusicSearchInput = ({ reading = false }: { reading?: boolean }) => {
   const intl = useIntl();
   const router = useRouter();
   const [searchValue, debouncedValue, setSearchValue] = useDebouncedState(
@@ -62,7 +63,11 @@ const MusicSearchInput = () => {
             id="search_field"
             style={{ paddingRight: searchValue.length > 0 ? '1.75rem' : '' }}
             className="block w-full rounded-full border border-gray-600 bg-gray-900/80 py-2 pl-10 text-white placeholder-gray-300 hover:border-gray-500 focus:border-gray-500 focus:bg-gray-900 focus:placeholder-gray-400 focus:outline-none focus:ring-0 sm:text-base"
-            placeholder={intl.formatMessage(messages.searchArtistsPlaceholder)}
+            placeholder={intl.formatMessage(
+              reading
+                ? messages.searchReadingPlaceholder
+                : messages.searchArtistsPlaceholder
+            )}
             type="search"
             autoComplete="off"
             value={searchValue}

@@ -21,6 +21,15 @@ export interface LazyLibrarianBookResult {
 
 export interface LazyLibrarianBook {
   bookId: string;
+  title?: string;
+  author?: string;
+  description?: string;
+  coverUrl?: string;
+  genre?: string;
+  pages?: number;
+  publisher?: string;
+  rating?: number;
+  year?: string;
   ebookStatus?: string;
   audioStatus?: string;
 }
@@ -31,6 +40,12 @@ export interface LazyLibrarianIssue {
 
 const str = (v: unknown): string | undefined =>
   typeof v === 'string' && v.trim() ? v.trim() : undefined;
+
+const toNum = (v: unknown): number | undefined => {
+  const n = typeof v === 'string' ? Number(v) : v;
+
+  return typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : undefined;
+};
 
 export const buildLazyLibrarianUrl = (
   settings: LazyLibrarianSettings
@@ -169,6 +184,15 @@ export default class LazyLibrarianAPI {
       if (bookId) {
         books.set(bookId, {
           bookId,
+          title: str(r.BookName) ?? str(r.bookname),
+          author: str(r.AuthorName) ?? str(r.authorname),
+          description: str(r.BookDesc) ?? str(r.bookdesc),
+          coverUrl: str(r.BookImg) ?? str(r.bookimg),
+          genre: str(r.BookGenre) ?? str(r.bookgenre),
+          pages: toNum(r.BookPages ?? r.bookpages),
+          publisher: str(r.BookPub) ?? str(r.bookpub),
+          rating: toNum(r.BookRate ?? r.bookrate),
+          year: (str(r.BookDate) ?? str(r.bookdate))?.slice(0, 4),
           ebookStatus: str(r.Status) ?? str(r.status),
           audioStatus: str(r.AudioStatus) ?? str(r.audiostatus),
         });

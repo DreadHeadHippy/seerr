@@ -1,11 +1,22 @@
-import { getBrowseRows } from '@server/api/openlibrary';
+import { getBrowseRows, getWork } from '@server/api/openlibrary';
 import dataSource from '@server/datasource';
 import type { LibraryKind } from '@server/entity/LibraryRequest';
 import { LIBRARY_KINDS, LibraryRequest } from '@server/entity/LibraryRequest';
 import type {
+  LibraryDetail,
   LibraryRequestItem,
   LibraryResult,
+  LibraryRow,
 } from '@server/interfaces/api/libraryInterfaces';
+import {
+  annotate,
+  findBookFor,
+  findVolumeFor,
+  forgetOwned,
+  getOwned,
+  normalize,
+  progressFor,
+} from '@server/lib/libraryRequests/library';
 import {
   createKapowarr,
   createLazyLibrarian,
@@ -18,6 +29,7 @@ import { getSettings } from '@server/lib/settings';
 import logger from '@server/logger';
 import type { Request } from 'express';
 import { Router } from 'express';
+import { In } from 'typeorm';
 
 const libraryRoutes = Router();
 
@@ -36,7 +48,10 @@ const canSeeAll = (req: Request) =>
 const canRequest = (req: Request) =>
   !!req.user?.hasPermission(Permission.REQUEST);
 
-const mapRequest = (row: LibraryRequest): LibraryRequestItem => ({
+const mapRequest = (
+  row: LibraryRequest,
+  progress?: number
+): LibraryRequestItem => ({
   id: row.id,
   kind: row.kind,
   externalId: row.externalId,
@@ -48,6 +63,7 @@ const mapRequest = (row: LibraryRequest): LibraryRequestItem => ({
   attempts: row.attempts,
   lastError: row.lastError ?? undefined,
   nextAttemptAt: row.nextAttemptAt?.toISOString(),
+  progress,
   createdAt: row.createdAt.toISOString(),
   requestedBy: row.requestedBy
     ? {
@@ -70,25 +86,247 @@ libraryRoutes.get('/kinds', (_req, res) => {
   });
 });
 
+/**
+ * Rows for a tab's front page, like the rows on Movies, Series and Music:
+ * what was just requested, what is already in the library, and (books)
+ * suggestions from Open Library.
+ */
 libraryRoutes.get('/browse', async (req, res, next) => {
-  if (req.query.kind !== 'book' && req.query.kind !== 'audiobook') {
-    return res.status(200).json([]);
+  const kind = req.query.kind;
+
+  if (!isKind(kind)) {
+    return next({ status: 400, message: 'kind is required.' });
   }
 
-  if (!isKindConfigured(req.query.kind)) {
+  if (!isKindConfigured(kind)) {
     return next({ status: 404, message: 'This request type is not set up.' });
   }
 
+  const rows: LibraryRow[] = [];
+
   try {
-    return res.status(200).json(await getBrowseRows());
+    const recent = await dataSource.getRepository(LibraryRequest).find({
+      where: { kind },
+      order: { createdAt: 'DESC' },
+      take: 20,
+    });
+
+    rows.push({
+      id: 'recent',
+      title: 'Recently requested',
+      items: await annotate(
+        kind,
+        recent.map((r) => ({
+          kind,
+          externalId: r.externalId,
+          title: r.title,
+          creator: r.creator ?? undefined,
+          year: r.year ?? undefined,
+          coverUrl: r.coverUrl ?? undefined,
+        }))
+      ),
+    });
+
+    const owned = await getOwned();
+    const inLibrary: LibraryResult[] =
+      kind === 'comic'
+        ? [...owned.volumes]
+            .sort((a, b) => b.id - a.id)
+            .slice(0, 40)
+            .map((v) => ({
+              kind,
+              externalId: String(v.comicvineId ?? ''),
+              title: v.title ?? `Volume ${v.id}`,
+              creator: v.publisher,
+              year: v.year ? String(v.year) : undefined,
+              coverUrl: `/api/v1/library/cover/comic/${v.id}`,
+            }))
+            .filter((v) => v.externalId)
+        : kind === 'magazine'
+          ? []
+          : [...owned.books.values()]
+              .filter((b) => b.title)
+              .slice(-40)
+              .reverse()
+              .map((b) => ({
+                kind,
+                externalId: b.bookId,
+                title: b.title as string,
+                creator: b.author,
+                year: b.year,
+                coverUrl: b.coverUrl,
+              }));
+
+    rows.push({
+      id: 'library',
+      title: 'In your library',
+      items: (await annotate(kind, inLibrary)).filter(
+        (i) => i.status === 'available' || i.status === 'partial'
+      ),
+    });
+
+    if (kind === 'book' || kind === 'audiobook') {
+      for (const row of await getBrowseRows()) {
+        rows.push({
+          id: row.id,
+          title: row.title,
+          items: await annotate(
+            kind,
+            row.items.map((i) => ({ ...i, kind }))
+          ),
+        });
+      }
+    }
   } catch (e) {
     logger.error('Library browse failed', {
       label: 'Library Requests',
       errorMessage: e.message,
     });
-
-    return res.status(200).json([]);
   }
+
+  return res.status(200).json(rows.filter((r) => r.items.length > 0));
+});
+
+/** A comic cover held by Kapowarr, passed through so the key stays here. */
+libraryRoutes.get('/cover/comic/:volumeId', async (req, res) => {
+  const id = Number(req.params.volumeId);
+
+  if (!Number.isInteger(id) || !isKindConfigured('comic')) {
+    return res.status(404).end();
+  }
+
+  try {
+    const cover = await createKapowarr().getCover(id);
+
+    res.setHeader(
+      'Content-Type',
+      String(cover.headers['content-type'] ?? 'image/jpeg')
+    );
+    res.setHeader('Cache-Control', 'private, max-age=86400');
+    cover.data.pipe(res);
+  } catch {
+    res.status(404).end();
+  }
+});
+
+libraryRoutes.get<
+  never,
+  LibraryDetail,
+  never,
+  { kind?: string; id?: string; title?: string; creator?: string }
+>('/item', async (req, res, next) => {
+  const { kind, id, title, creator } = req.query;
+
+  if (!isKind(kind) || !id) {
+    return next({ status: 400, message: 'kind and id are required.' });
+  }
+
+  if (!isKindConfigured(kind)) {
+    return next({ status: 404, message: 'This request type is not set up.' });
+  }
+
+  const base: LibraryResult = {
+    kind,
+    externalId: id,
+    title: title ?? id,
+    creator,
+  };
+  const detail: Omit<LibraryDetail, 'requests'> = { ...base, subjects: [] };
+
+  try {
+    const owned = await getOwned();
+
+    if (kind === 'comic') {
+      const volume = findVolumeFor(owned, id);
+      const found = (await createKapowarr().search(`cv:${id}`)).find(
+        (r) => String(r.comicvineId) === id
+      );
+
+      detail.title = volume?.title ?? found?.title ?? detail.title;
+      detail.creator = volume?.publisher ?? found?.publisher ?? creator;
+      detail.year = String(volume?.year ?? found?.year ?? '') || undefined;
+      detail.description = volume?.description ?? found?.description;
+      detail.coverUrl =
+        found?.coverUrl ??
+        (volume ? `/api/v1/library/cover/comic/${volume.id}` : undefined);
+      detail.issueCount = volume?.issueCount ?? found?.issueCount;
+      detail.issuesDownloaded = volume?.issuesDownloaded;
+      detail.publisher = detail.creator;
+    } else if (kind === 'magazine') {
+      const issues = await createLazyLibrarian().getMagazineIssues(id);
+
+      detail.issueCount = issues.length;
+      detail.issuesDownloaded = issues.filter((i) => i.hasFile).length;
+    } else if (id.startsWith('ol:')) {
+      const work = await getWork(id.slice(3));
+
+      detail.description = work.description;
+      detail.subjects = work.subjects;
+      detail.year = work.year;
+      detail.coverUrl = work.coverUrl;
+    } else {
+      const book = findBookFor(owned, id, title, creator);
+
+      if (!book && title) {
+        const found = (
+          await createLazyLibrarian().findBook(
+            [title, creator].filter(Boolean).join(' ')
+          )
+        ).find((f) => f.bookId === id);
+
+        if (found) {
+          detail.description = found.description;
+          detail.coverUrl = found.coverUrl;
+          detail.year = found.year;
+          detail.creator = found.author ?? creator;
+        }
+      }
+
+      if (book) {
+        detail.title = book.title ?? detail.title;
+        detail.creator = book.author ?? creator;
+        detail.description = book.description;
+        detail.coverUrl = book.coverUrl;
+        detail.year = book.year;
+        detail.pages = book.pages;
+        detail.publisher = book.publisher;
+        detail.rating = book.rating;
+        detail.subjects = book.genre
+          ? book.genre
+              .split(/[,;]/)
+              .map((g) => g.trim())
+              .filter(Boolean)
+          : [];
+      }
+    }
+  } catch (e) {
+    // Show what is known (the title and its status) if a source is down.
+    logger.debug('Unable to load library item details', {
+      label: 'Library Requests',
+      errorMessage: e.message,
+    });
+  }
+
+  const [annotated] = await annotate(kind, [detail]);
+  const where = canSeeAll(req) ? {} : { requestedBy: { id: req.user?.id } };
+  const rows = (
+    await dataSource.getRepository(LibraryRequest).find({
+      where: { kind, ...where },
+      order: { createdAt: 'DESC' },
+    })
+  ).filter(
+    (r) =>
+      r.externalId === id ||
+      (normalize(r.title) === normalize(detail.title) &&
+        normalize(r.creator) === normalize(detail.creator))
+  );
+  const progressOwned = await getOwned();
+
+  return res.status(200).json({
+    ...detail,
+    status: annotated.status,
+    requests: rows.map((r) => mapRequest(r, progressFor(progressOwned, r))),
+  });
 });
 
 libraryRoutes.get<
@@ -112,15 +350,18 @@ libraryRoutes.get<
       const results = await createKapowarr().search(query.trim());
 
       return res.status(200).json(
-        results.slice(0, 40).map((r) => ({
+        await annotate(
           kind,
-          externalId: String(r.comicvineId),
-          title: r.title,
-          creator: r.publisher,
-          year: r.year ? String(r.year) : undefined,
-          coverUrl: r.coverUrl,
-          description: r.description,
-        }))
+          results.slice(0, 40).map((r) => ({
+            kind,
+            externalId: String(r.comicvineId),
+            title: r.title,
+            creator: r.publisher,
+            year: r.year ? String(r.year) : undefined,
+            coverUrl: r.coverUrl,
+            description: r.description,
+          }))
+        )
       );
     }
 
@@ -128,21 +369,28 @@ libraryRoutes.get<
       // LazyLibrarian adds magazines by name; there is no catalogue search.
       return res
         .status(200)
-        .json([{ kind, externalId: query.trim(), title: query.trim() }]);
+        .json(
+          await annotate(kind, [
+            { kind, externalId: query.trim(), title: query.trim() },
+          ])
+        );
     }
 
     const results = await createLazyLibrarian().findBook(query.trim());
 
     return res.status(200).json(
-      results.slice(0, 40).map((r) => ({
+      await annotate(
         kind,
-        externalId: r.bookId,
-        title: r.title,
-        creator: r.author,
-        year: r.year,
-        coverUrl: r.coverUrl,
-        description: r.description,
-      }))
+        results.slice(0, 40).map((r) => ({
+          kind,
+          externalId: r.bookId,
+          title: r.title,
+          creator: r.author,
+          year: r.year,
+          coverUrl: r.coverUrl,
+          description: r.description,
+        }))
+      )
     );
   } catch (e) {
     logger.error('Library search failed', {
@@ -240,7 +488,8 @@ libraryRoutes.post<never, LibraryRequestItem, Partial<LibraryResult>>(
 
       // Sent in the background (adding a book can take a while). If it
       // fails, the sync job sends it again.
-      void dispatchRequest(request);
+      forgetOwned();
+      void dispatchRequest(request).then(forgetOwned);
 
       return res.status(201).json(mapRequest(request));
     } catch (e) {
@@ -258,7 +507,13 @@ libraryRoutes.get<
   never,
   unknown,
   never,
-  { take?: string; skip?: string; kind?: string }
+  {
+    take?: string;
+    skip?: string;
+    kind?: string;
+    open?: string;
+    requestedBy?: string;
+  }
 >('/requests', async (req, res, next) => {
   const take = Math.min(Math.max(Number(req.query.take) || 20, 1), 100);
   const skip = Math.max(Number(req.query.skip) || 0, 0);
@@ -270,7 +525,16 @@ libraryRoutes.get<
     where.kind = req.query.kind;
   }
 
+  if (req.query.requestedBy && canSeeAll(req)) {
+    where.requestedBy = { id: Number(req.query.requestedBy) };
+  }
+
+  if (req.query.open === 'true') {
+    where.status = In(['pending', 'searching', 'downloading', 'failed']);
+  }
+
   try {
+    const owned = await getOwned();
     const [rows, total] = await dataSource
       .getRepository(LibraryRequest)
       .findAndCount({ where, order: { createdAt: 'DESC' }, take, skip });
@@ -282,7 +546,7 @@ libraryRoutes.get<
         results: total,
         page: Math.floor(skip / take) + 1,
       },
-      results: rows.map(mapRequest),
+      results: rows.map((r) => mapRequest(r, progressFor(owned, r))),
     });
   } catch (e) {
     logger.error('Failed to load library requests', {

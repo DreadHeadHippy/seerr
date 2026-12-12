@@ -108,3 +108,35 @@ export const getBrowseRows = async (): Promise<BrowseRow[]> => {
 
   return rows;
 };
+
+export interface WorkInfo {
+  description?: string;
+  subjects: string[];
+  year?: string;
+  coverUrl?: string;
+}
+
+/** Description and subjects for a work key such as /works/OL123W. */
+export const getWork = async (key: string): Promise<WorkInfo> => {
+  if (!/^\/works\/OL\w+$/.test(key)) {
+    throw new Error('Not an Open Library work key');
+  }
+
+  const work = await get<{
+    description?: string | { value?: string };
+    subjects?: string[];
+    first_publish_date?: string;
+    covers?: number[];
+  }>(`${key}.json`);
+  const description =
+    typeof work.description === 'string'
+      ? work.description
+      : work.description?.value;
+
+  return {
+    description: description?.split('\r\n----------')[0].trim() || undefined,
+    subjects: (work.subjects ?? []).slice(0, 12),
+    year: work.first_publish_date?.match(/\d{4}/)?.[0],
+    coverUrl: cover(work.covers?.find((c) => c > 0)),
+  };
+};
